@@ -1,0 +1,1225 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>可愛貪吃蛇 🐍</title>
+
+<!-- 讓這個網頁可以被「加到主畫面」，用起來像一個獨立 App：全螢幕、沒有網址列 -->
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="貪吃蛇" />
+<meta name="theme-color" content="#0f2419" />
+<link
+  rel="apple-touch-icon"
+  href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%230c1f14'/%3E%3Ccircle cx='50' cy='55' r='26' fill='%237de3a0'/%3E%3Ccircle cx='41' cy='48' r='5' fill='%230f380f'/%3E%3Ccircle cx='61' cy='48' r='5' fill='%230f380f'/%3E%3Ccircle cx='39' cy='46' r='1.8' fill='%23fff'/%3E%3Ccircle cx='59' cy='46' r='1.8' fill='%23fff'/%3E%3C/svg%3E"
+/>
+
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    min-height: 100vh;
+    background: radial-gradient(circle at 50% 0%, #0f2419, #061109);
+    font-family: 'Courier New', monospace;
+    overflow: hidden; /* 網頁本身完全不能捲動 */
+    touch-action: none; /* 手指在畫面上滑動時，瀏覽器不會跟著移動整個頁面 */
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+    /* 加到主畫面全螢幕啟動時，避開瀏海／圓角造成的安全區域 */
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    box-sizing: border-box;
+  }
+  #outer {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+  }
+  #rotatePrompt {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    color: #e6ffe6;
+    text-align: center;
+    padding: 30px;
+  }
+  #rotatePrompt .icon {
+    font-size: 52px;
+    animation: rotateHint 1.6s ease-in-out infinite;
+  }
+  @keyframes rotateHint {
+    0%, 100% { transform: rotate(0deg); }
+    50% { transform: rotate(-90deg); }
+  }
+  #rotatePrompt .msg {
+    font-size: 14px;
+    color: #7dffb0;
+    max-width: 260px;
+    line-height: 1.6;
+  }
+  #panel {
+    position: relative;
+    box-sizing: border-box;
+  }
+  #header {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    right: 14px;
+    display: flex;
+    justify-content: space-between;
+    pointer-events: none;
+    z-index: 2;
+  }
+  .label { font-size: 10px; letter-spacing: 2px; color: rgba(255,255,255,0.55); }
+  .scoreNum {
+    font-size: 22px;
+    color: #7dffb0;
+    font-weight: bold;
+    letter-spacing: 2px;
+    text-shadow: 0 2px 6px rgba(0,0,0,0.6);
+  }
+  #boardWrap {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    background: #081a10;
+    overflow: hidden;
+    user-select: none;
+    transition: box-shadow 0.1s;
+  }
+  #boardWrap.flash {
+    box-shadow: inset 0 0 40px rgba(77,255,136,0.55);
+  }
+  canvas#board {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(4,12,7,0.82);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    text-align: center;
+    padding: 10px;
+    z-index: 3;
+  }
+  .overlay.hidden { display: none; }
+  /* 待機提示：只留一小塊淡淡文字牌，不整片蓋住棋盤，還沒開始玩也看得到蛇跟豆子 */
+  #startOverlay {
+    background: none;
+    align-items: flex-end;
+    padding-bottom: 150px;
+    pointer-events: none;
+    z-index: 2;
+  }
+  #startOverlay span {
+    font-size: 12px;
+    color: #e6ffe6;
+    background: rgba(4,12,7,0.55);
+    padding: 6px 12px;
+    border-radius: 10px;
+  }
+  .gameover-title { font-size: 17px; color: #ff6b6b; font-weight: bold; }
+  .gameover-score { font-size: 12px; color: #e6ffe6; margin-top: 6px; }
+  #restartBtn {
+    margin-top: 10px;
+    background: #3ddc84;
+    border: none;
+    border-radius: 20px;
+    padding: 8px 18px;
+    color: #04150c;
+    font-weight: bold;
+    font-family: 'Courier New', monospace;
+    cursor: pointer;
+    box-shadow: 0 4px 0 #229358;
+  }
+  /* 搖桿：仿 slither.io 風格，柔和的半透明大圓疊在棋盤左下角 */
+  #joyBase {
+    position: absolute;
+    left: 26px;
+    bottom: 26px;
+    width: 128px;
+    height: 128px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 40% 35%, rgba(255,255,255,0.22), rgba(255,255,255,0.06) 70%);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.35), inset 0 0 0 1px rgba(255,255,255,0.25);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: none;
+    cursor: grab;
+    z-index: 4;
+  }
+  #joyKnob {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, rgba(255,255,255,0.98), rgba(220,240,230,0.85));
+    box-shadow: 0 6px 14px rgba(0,0,0,0.45);
+  }
+
+  /* ---------- 首頁 / Lobby ---------- */
+  #lobbyScreen {
+    position: absolute;
+    inset: 0;
+    padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    box-sizing: border-box;
+  }
+  #lobbyScreen.hidden { display: none; }
+  #lobbyBest {
+    position: absolute;
+    top: max(14px, env(safe-area-inset-top));
+    left: max(14px, env(safe-area-inset-left));
+  }
+  #sceneCard {
+    position: absolute;
+    top: max(44px, env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(58%, 480px);
+    height: 50%;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 18px;
+    overflow: hidden;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+  }
+  #sceneCanvas { width: 100%; height: 100%; display: block; }
+  #wormBtn {
+    position: absolute;
+    bottom: max(30px, calc(env(safe-area-inset-bottom) + 18px));
+    left: 50%;
+    transform: translateX(-50%);
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+  #wormCanvas { width: 92px; height: 92px; display: block; }
+  #wormHint { font-size: 10px; color: rgba(255,255,255,0.5); letter-spacing: 1px; }
+  #playBtn {
+    position: absolute;
+    right: max(28px, calc(env(safe-area-inset-right) + 18px));
+    bottom: max(28px, calc(env(safe-area-inset-bottom) + 18px));
+    width: 84px;
+    height: 84px;
+    border-radius: 24px;
+    background: linear-gradient(160deg, #ffd54a, #ffb020);
+    border: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 10px 0 #c9821a, 0 16px 24px rgba(0,0,0,0.4);
+    cursor: pointer;
+    transition: transform 0.08s ease-out;
+    z-index: 5;
+  }
+  #playBtn.pressed { transform: scale(0.9); }
+  #pickerOverlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(4,12,7,0.75);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 10;
+    padding: 20px;
+    box-sizing: border-box;
+  }
+  #pickerOverlay.open { display: flex; }
+  #pickerPanel {
+    background: #0c1f14;
+    border: 1px solid #1e4230;
+    border-radius: 20px;
+    padding: 18px;
+    max-width: min(92%, 560px);
+    box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+  }
+  #pickerTitle {
+    font-size: 13px;
+    color: #e6ffe6;
+    margin-bottom: 12px;
+    text-align: center;
+    letter-spacing: 2px;
+  }
+  #pickerRow {
+    display: flex;
+    gap: 12px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scroll-snap-type: x proximity;
+  }
+  .pickerItem {
+    flex: 0 0 auto;
+    background: rgba(255,255,255,0.06);
+    border: none;
+    border-radius: 14px;
+    padding: 10px 10px 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    scroll-snap-align: center;
+  }
+  .pickerItem.selected { box-shadow: 0 0 0 3px #7dffb0, 0 6px 14px rgba(0,0,0,0.4); }
+  .pickerItem canvas { display: block; }
+  .pickerItemLabel { font-size: 10px; color: rgba(255,255,255,0.7); }
+  #homeBtn {
+    pointer-events: auto;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.12);
+    border: none;
+    color: #e6ffe6;
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    margin-right: 10px;
+  }
+
+  /* 玩家名稱輸入框：首頁蟲蟲上方 */
+  #nameInput {
+    position: absolute;
+    bottom: max(140px, calc(env(safe-area-inset-bottom) + 128px));
+    left: 50%;
+    transform: translateX(-50%);
+    width: 180px;
+    text-align: center;
+    background: rgba(255,255,255,0.1);
+    border: 1px solid rgba(255,255,255,0.25);
+    border-radius: 10px;
+    color: #e6ffe6;
+    font-family: 'Courier New', monospace;
+    font-size: 13px;
+    padding: 7px 10px;
+    outline: none;
+  }
+  #nameInput::placeholder { color: rgba(255,255,255,0.4); }
+
+  /* 即時排行榜：右上角 */
+  #leaderboard {
+    position: absolute;
+    top: max(14px, env(safe-area-inset-top));
+    right: max(14px, env(safe-area-inset-right));
+    width: 148px;
+    background: rgba(4,12,7,0.55);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 12px;
+    padding: 8px 10px;
+    z-index: 2;
+    pointer-events: none;
+  }
+  #leaderboardTitle {
+    font-size: 10px;
+    letter-spacing: 2px;
+    color: rgba(255,255,255,0.5);
+    margin-bottom: 4px;
+    text-align: center;
+  }
+  .lbRow {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: #e6ffe6;
+    padding: 1px 0;
+  }
+  .lbRow.me { color: #7dffb0; font-weight: bold; }
+  .lbRow .lbName {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 90px;
+  }
+
+  /* 玩家名稱標籤（畫在 canvas 世界座標裡，不是 DOM，這段 CSS 用不到，僅保留註解說明） */
+
+
+  /* 直向時整個遊戲隱藏，改顯示「請橫放手機」的提示；橫向時自動切回遊戲畫面。
+     這兩條規則故意放在最後面：CSS 對相同權重的選擇器，後面的規則才會贏過前面的。 */
+  @media (orientation: portrait) {
+    #outer { display: none; }
+    #rotatePrompt { display: flex; }
+  }
+  @media (orientation: landscape) {
+    #rotatePrompt { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="rotatePrompt">
+  <div class="icon">📱</div>
+  <div class="msg">請將手機轉成橫向<br />才能開始玩貪吃蛇喔！</div>
+</div>
+<div id="outer">
+  <div id="panel">
+    <div id="lobbyScreen">
+      <div id="lobbyBest">
+        <div class="label">BEST</div>
+        <div class="scoreNum" id="lobbyBestEl" style="font-size:16px;color:#ffd15c">000</div>
+      </div>
+
+      <input id="nameInput" maxlength="14" placeholder="輸入玩家名稱" autocomplete="off" />
+
+      <div id="sceneCard">
+        <canvas id="sceneCanvas"></canvas>
+      </div>
+
+      <button id="wormBtn" aria-label="更換蟲蟲角色">
+        <canvas id="wormCanvas"></canvas>
+        <div id="wormHint">點擊更換</div>
+      </button>
+
+      <button id="playBtn" aria-label="開始遊戲">
+        <svg width="34" height="34" viewBox="0 0 34 34">
+          <polygon points="10,6 28,17 10,28" fill="#fff" />
+        </svg>
+      </button>
+
+      <div id="pickerOverlay">
+        <div id="pickerPanel">
+          <div id="pickerTitle">選擇蟲蟲</div>
+          <div id="pickerRow"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="boardWrap" style="display:none">
+      <canvas id="board"></canvas>
+
+      <div id="header">
+        <div style="display:flex; align-items:center;">
+          <button id="homeBtn" aria-label="回主畫面">🏠</button>
+          <div>
+            <div class="label">SCORE</div>
+            <div class="scoreNum" id="scoreEl">000</div>
+          </div>
+        </div>
+        <div style="text-align:right">
+          <div class="label">BEST</div>
+          <div class="scoreNum" id="bestEl" style="color:#ffd15c">000</div>
+        </div>
+      </div>
+
+      <div id="leaderboard">
+        <div id="leaderboardTitle">TOP 10</div>
+        <div id="leaderboardRows"></div>
+      </div>
+
+      <div class="overlay hidden" id="connStatus">
+        <span id="connStatusText">連線中…</span>
+      </div>
+
+      <div class="overlay hidden" id="gameOverOverlay">
+        <div class="gameover-title">GAME OVER</div>
+        <div class="gameover-score" id="finalScoreEl">分數：0</div>
+        <button id="restartBtn">再玩一次</button>
+      </div>
+      <div class="overlay" id="startOverlay">
+        <span>拖曳左下角搖桿開始移動</span>
+      </div>
+
+      <div id="joyBase">
+        <div id="joyKnob"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Socket.IO 用同一台伺服器提供，不需要另外指定網址 -->
+<script src="/socket.io/socket.io.js"></script>
+<script>
+/* =========================================================================
+   遊戲設定（跟伺服器手感數值一致，本地預測才會準）
+   ========================================================================= */
+const CELL = 26; // 純粹拿來畫背景格線的視覺間距，跟移動／碰撞邏輯完全無關
+const START_LENGTH = 120;
+const BASE_SPEED = 170;
+const SPEED_PER_SCORE = 1.6;
+const MAX_SPEED = 280;
+const HEAD_RADIUS = 13;
+const SEGMENT_SPACING = 7;
+const MIN_RECORD_DIST = 3;
+const TURN_RATE = 8;
+const JOY_RADIUS = 42;
+const JOY_DEADZONE = 6;
+const STORAGE_KEY = "snake-highscore-v1";
+const NAME_STORAGE_KEY = "snake-name-v1";
+const INPUT_SEND_MS = 50; // 只傳「方向角度」，不是每一影格都傳完整位置
+const RECONCILE_DIST = 46; // 本地預測跟伺服器位置差超過這個距離，才會被拉回校正
+
+let WORLD_W = 5000; // 由伺服器在 joined 時回傳，這裡先給預設值
+let WORLD_H = 5000;
+
+/* 畫面尺寸：橫向時的實際寬高（viewport，不是整個世界） */
+let BOARD_W = 900;
+let BOARD_H = 500;
+function computeBoardSize() {
+  const MARGIN = 8;
+  BOARD_W = Math.max(300, window.innerWidth - MARGIN * 2);
+  BOARD_H = Math.max(220, window.innerHeight - MARGIN * 2);
+}
+
+const FOOD_COLORS = [
+  { fill: "#ff6b6b", hi: "#ffb199" },
+  { fill: "#4dc9ff", hi: "#aee6ff" },
+  { fill: "#ff5cd6", hi: "#ffb3ec" },
+  { fill: "#ffa63d", hi: "#ffd08a" },
+  { fill: "#5fd88a", hi: "#bdf5cf" },
+  { fill: "#c78cff", hi: "#e6cfff" },
+];
+
+/* 蟲蟲角色造型：沿用現有的可愛蛇身美術風格（大眼睛、腮紅、微笑），只變化配色 */
+const SKINS = [
+  { id: "mint", name: "薄荷", bodyFrom: "#b6f2c1", bodyTo: "#5fd88a", headFrom: "#e3fff0", headTo: "#7de3a0" },
+  { id: "sky", name: "天空藍", bodyFrom: "#bfe4ff", bodyTo: "#4dc9ff", headFrom: "#eaf8ff", headTo: "#7dc9ff" },
+  { id: "peach", name: "蜜桃", bodyFrom: "#ffd6c2", bodyTo: "#ffa63d", headFrom: "#fff2e6", headTo: "#ffc27d" },
+  { id: "grape", name: "葡萄紫", bodyFrom: "#e6d4ff", bodyTo: "#c78cff", headFrom: "#f6efff", headTo: "#d9b3ff" },
+  { id: "berry", name: "莓果紅", bodyFrom: "#ffcdd6", bodyTo: "#ff6b6b", headFrom: "#fff0f2", headTo: "#ff9d9d" },
+  { id: "lemon", name: "檸檬黃", bodyFrom: "#fff3b0", bodyTo: "#ffd93d", headFrom: "#fffbe0", headTo: "#ffe680" },
+];
+const SKIN_STORAGE_KEY = "snake-skin-v1";
+let skinId = SKINS.some((s) => s.id === localStorage.getItem(SKIN_STORAGE_KEY))
+  ? localStorage.getItem(SKIN_STORAGE_KEY)
+  : SKINS[0].id;
+function currentSkin() { return SKINS.find((s) => s.id === skinId) || SKINS[0]; }
+function skinById(id) { return SKINS.find((s) => s.id === id) || SKINS[0]; }
+
+function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+function normalizeAngle(a) {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+function turnToward(current, target, maxDelta) {
+  const diff = normalizeAngle(target - current);
+  if (diff > maxDelta) return current + maxDelta;
+  if (diff < -maxDelta) return current - maxDelta;
+  return current + diff;
+}
+function lerp(a, b, t) { return a + (b - a) * t; }
+function lerpAngle(a, b, t) {
+  const diff = normalizeAngle(b - a);
+  return a + diff * t;
+}
+
+/* 沿路徑往回取樣身體節點（自己跟遠端玩家共用同一套函式） */
+function sampleBody(path, targetLen) {
+  const pts = [];
+  if (!path || path.length === 0) return pts;
+  let travelled = 0;
+  let nextSampleAt = 0;
+  for (let i = path.length - 1; i > 0 && travelled <= targetLen; i--) {
+    const a = path[i];
+    const b = path[i - 1];
+    const segLen = dist(a, b);
+    while (nextSampleAt <= travelled + segLen && nextSampleAt <= targetLen) {
+      const t = segLen === 0 ? 0 : (nextSampleAt - travelled) / segLen;
+      pts.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, d: nextSampleAt });
+      nextSampleAt += SEGMENT_SPACING;
+    }
+    travelled += segLen;
+  }
+  return pts;
+}
+function pushPath(path, point, maxLenWorld) {
+  const last = path[path.length - 1];
+  if (!last || dist(last, point) >= MIN_RECORD_DIST) {
+    path.push({ x: point.x, y: point.y });
+    const maxPoints = Math.ceil((maxLenWorld + SEGMENT_SPACING * 4) / MIN_RECORD_DIST) + 4;
+    if (path.length > maxPoints) path.splice(0, path.length - maxPoints);
+  }
+}
+
+/* =========================================================================
+   DOM 參照
+   ========================================================================= */
+const canvas = document.getElementById("board");
+const ctx = canvas.getContext("2d");
+const scoreEl = document.getElementById("scoreEl");
+const bestEl = document.getElementById("bestEl");
+const boardOuter = document.getElementById("boardWrap");
+const gameOverOverlay = document.getElementById("gameOverOverlay");
+const startOverlay = document.getElementById("startOverlay");
+const connStatus = document.getElementById("connStatus");
+const connStatusText = document.getElementById("connStatusText");
+const finalScoreEl = document.getElementById("finalScoreEl");
+const restartBtn = document.getElementById("restartBtn");
+const joyBase = document.getElementById("joyBase");
+const joyKnob = document.getElementById("joyKnob");
+const panelEl = document.getElementById("panel");
+const homeBtn = document.getElementById("homeBtn");
+const nameInput = document.getElementById("nameInput");
+const leaderboardRows = document.getElementById("leaderboardRows");
+
+nameInput.value = localStorage.getItem(NAME_STORAGE_KEY) || "";
+nameInput.addEventListener("input", () => {
+  localStorage.setItem(NAME_STORAGE_KEY, nameInput.value.slice(0, 14));
+});
+
+const lobbyScreen = document.getElementById("lobbyScreen");
+const lobbyBestEl = document.getElementById("lobbyBestEl");
+const sceneCanvas = document.getElementById("sceneCanvas");
+const sceneCtx = sceneCanvas.getContext("2d");
+const wormCanvas = document.getElementById("wormCanvas");
+const wormCtx = wormCanvas.getContext("2d");
+const wormBtn = document.getElementById("wormBtn");
+const playBtn = document.getElementById("playBtn");
+const pickerOverlay = document.getElementById("pickerOverlay");
+const pickerRow = document.getElementById("pickerRow");
+
+function pad(n) { return String(n).padStart(3, "0"); }
+
+function sizeLobbyCanvases() {
+  const sr = sceneCanvas.getBoundingClientRect();
+  sceneCanvas.width = Math.max(1, Math.round(sr.width));
+  sceneCanvas.height = Math.max(1, Math.round(sr.height));
+  const wr = wormCanvas.getBoundingClientRect();
+  wormCanvas.width = Math.max(1, Math.round(wr.width));
+  wormCanvas.height = Math.max(1, Math.round(wr.height));
+}
+function applyCanvasSize() {
+  canvas.width = BOARD_W;
+  canvas.height = BOARD_H;
+  panelEl.style.width = BOARD_W + "px";
+  panelEl.style.height = BOARD_H + "px";
+  sizeLobbyCanvases();
+}
+
+/* =========================================================================
+   首頁 / Lobby（跟單機版一樣，維持原本做法，只是移到多人版本裡）
+   ========================================================================= */
+function drawWorm(context, skin, size, opts) {
+  opts = opts || {};
+  const segments = opts.segments || 4;
+  const bob = opts.bob || 0;
+  const blink = !!opts.blink;
+  const cell = size / 4.4;
+  const cx = size / 2;
+  const cy = size / 2 + bob;
+  const pts = Array.from({ length: segments }).map((_, i) => ({
+    x: cx - i * cell * 0.86,
+    y: cy + Math.sin(i * 0.9) * cell * 0.3,
+  }));
+  const hd = { x: 1, y: 0 };
+  context.clearRect(0, 0, size, size);
+  for (let idx = segments - 1; idx >= 0; idx--) {
+    const p = pts[idx];
+    const isHead = idx === 0;
+    const tt = segments <= 1 ? 1 : 1 - idx / (segments - 1);
+    const r = isHead ? cell * 0.62 : cell * (0.28 + 0.32 * tt);
+    if (isHead) {
+      const hg = context.createRadialGradient(p.x - cell * 0.15, p.y - cell * 0.18, 1, p.x, p.y, r);
+      hg.addColorStop(0, skin.headFrom); hg.addColorStop(1, skin.headTo);
+      context.fillStyle = hg;
+    } else {
+      const bg = context.createLinearGradient(p.x - r, p.y - r, p.x + r, p.y + r);
+      bg.addColorStop(0, skin.bodyFrom); bg.addColorStop(1, skin.bodyTo);
+      context.fillStyle = bg;
+      context.globalAlpha = 0.6 + 0.4 * tt;
+    }
+    context.beginPath(); context.arc(p.x, p.y, r, 0, Math.PI * 2); context.fill();
+    context.globalAlpha = 1;
+  }
+  const perp = { x: -hd.y, y: hd.x };
+  const off = cell * 0.4;
+  context.fillStyle = "rgba(255,182,200,0.55)";
+  [1, -1].forEach((s) => {
+    context.beginPath();
+    context.arc(pts[0].x + perp.x * off * s, pts[0].y + perp.y * off * s, cell * 0.13, 0, Math.PI * 2);
+    context.fill();
+  });
+  const eOff = cell * 0.2, eFwd = cell * 0.22, eyeR = cell * 0.19;
+  [1, -1].forEach((s) => {
+    const ex = pts[0].x + hd.x * eFwd + perp.x * eOff * s;
+    const ey = pts[0].y + hd.y * eFwd + perp.y * eOff * s;
+    context.fillStyle = "#0f380f";
+    if (blink) {
+      context.fillRect(ex - eyeR * 0.7, ey - eyeR * 0.12, eyeR * 1.4, eyeR * 0.24);
+    } else {
+      context.beginPath(); context.arc(ex, ey, eyeR, 0, Math.PI * 2); context.fill();
+      context.fillStyle = "#fff";
+      context.beginPath(); context.arc(ex - eyeR * 0.35, ey - eyeR * 0.35, eyeR * 0.32, 0, Math.PI * 2); context.fill();
+    }
+  });
+  const mFwd = cell * 0.5;
+  const mx = pts[0].x + hd.x * mFwd, my = pts[0].y + hd.y * mFwd;
+  const mw = cell * 0.2;
+  const p1x = mx + perp.x * mw, p1y = my + perp.y * mw;
+  const p2x = mx - perp.x * mw, p2y = my - perp.y * mw;
+  const bx2 = mx + hd.x * cell * 0.14, by2 = my + hd.y * cell * 0.14;
+  context.strokeStyle = "#0f380f";
+  context.lineWidth = cell * 0.055;
+  context.lineCap = "round";
+  context.beginPath();
+  context.moveTo(p1x, p1y);
+  context.quadraticCurveTo(bx2, by2, p2x, p2y);
+  context.stroke();
+}
+
+function drawScenePreview() {
+  const W = sceneCanvas.width, H = sceneCanvas.height;
+  sceneCtx.clearRect(0, 0, W, H);
+  sceneCtx.strokeStyle = "#173324";
+  sceneCtx.lineWidth = 1;
+  const gap = 30;
+  for (let x = 0; x <= W; x += gap) { sceneCtx.beginPath(); sceneCtx.moveTo(x, 0); sceneCtx.lineTo(x, H); sceneCtx.stroke(); }
+  for (let y = 0; y <= H; y += gap) { sceneCtx.beginPath(); sceneCtx.moveTo(0, y); sceneCtx.lineTo(W, y); sceneCtx.stroke(); }
+  const dots = [
+    { x: 0.13, y: 0.2, c: "#ff6b6b" }, { x: 0.73, y: 0.16, c: "#4dc9ff" },
+    { x: 0.53, y: 0.73, c: "#ffa63d" }, { x: 0.23, y: 0.66, c: "#c78cff" },
+    { x: 0.86, y: 0.6, c: "#ff5cd6" },
+  ];
+  dots.forEach((d) => {
+    sceneCtx.fillStyle = d.c; sceneCtx.globalAlpha = 0.85;
+    sceneCtx.beginPath(); sceneCtx.arc(d.x * W, d.y * H, Math.min(W, H) * 0.045, 0, Math.PI * 2); sceneCtx.fill();
+    sceneCtx.globalAlpha = 1;
+  });
+  const sk = currentSkin();
+  const midX = W * 0.44, midY = H * 0.5;
+  for (let i = 4; i >= 0; i--) {
+    const px = midX - i * (Math.min(W, H) * 0.075);
+    const py = midY + Math.sin(i) * (Math.min(W, H) * 0.05);
+    const r = i === 0 ? Math.min(W, H) * 0.09 : Math.min(W, H) * (0.07 - i * 0.008);
+    sceneCtx.fillStyle = i === 0 ? sk.headTo : sk.bodyTo;
+    sceneCtx.globalAlpha = i === 0 ? 1 : 0.85;
+    sceneCtx.beginPath(); sceneCtx.arc(px, py, Math.max(2, r), 0, Math.PI * 2); sceneCtx.fill();
+    sceneCtx.globalAlpha = 1;
+  }
+}
+
+let wormBlink = false;
+let wormBlinkTimer = null;
+function scheduleBlink() {
+  clearTimeout(wormBlinkTimer);
+  wormBlinkTimer = setTimeout(() => {
+    wormBlink = true;
+    setTimeout(() => { wormBlink = false; }, 140);
+    scheduleBlink();
+  }, 2600 + Math.random() * 1400);
+}
+scheduleBlink();
+
+function renderLobby(now) {
+  const size = Math.min(wormCanvas.width, wormCanvas.height);
+  const bob = Math.sin(now / 650) * (size * 0.025);
+  drawWorm(wormCtx, currentSkin(), size, { segments: 4, bob, blink: wormBlink });
+}
+
+function openPicker() {
+  pickerRow.innerHTML = "";
+  SKINS.forEach((sk) => {
+    const item = document.createElement("button");
+    item.className = "pickerItem" + (sk.id === skinId ? " selected" : "");
+    const c = document.createElement("canvas");
+    c.width = 64; c.height = 64;
+    c.style.width = "64px"; c.style.height = "64px";
+    const label = document.createElement("div");
+    label.className = "pickerItemLabel";
+    label.textContent = sk.name;
+    item.appendChild(c); item.appendChild(label);
+    item.addEventListener("click", () => {
+      skinId = sk.id;
+      localStorage.setItem(SKIN_STORAGE_KEY, skinId);
+      pickerOverlay.classList.remove("open");
+      drawScenePreview();
+    });
+    pickerRow.appendChild(item);
+    drawWorm(c.getContext("2d"), sk, 64, { segments: 3 });
+  });
+  pickerOverlay.classList.add("open");
+}
+wormBtn.addEventListener("click", openPicker);
+pickerOverlay.addEventListener("click", (e) => {
+  if (e.target === pickerOverlay) pickerOverlay.classList.remove("open");
+});
+
+/* =========================================================================
+   多人連線：Socket.IO
+   ========================================================================= */
+const socket = io();
+let myId = null;
+let myName = "Player";
+let awaitingSpawnSnapshot = false;
+const remotePlayers = new Map(); // id -> { name, skin, alive, length, score, prev:{x,y,angle,t}, next:{...}, path:[] }
+let leaderboardData = [];
+let lastFoods = [];
+
+/* ---------- 我自己的狀態（本地預測，讓自己的操作立即響應） ---------- */
+let screen = "lobby"; // 'lobby' | 'game'
+let running = false;
+let gameOver = false;
+let score = 0;
+let highScore = parseInt(localStorage.getItem(STORAGE_KEY) || "0", 10);
+
+let head = { x: 0, y: 0 };
+let angle = 0;
+let targetAngle = 0;
+let path = [];
+let bodyLength = START_LENGTH;
+let lastFrameAt = performance.now();
+let flashTimeout = null;
+
+function headDirVec() { return { x: Math.cos(angle), y: Math.sin(angle) }; }
+
+bestEl.textContent = pad(highScore);
+lobbyBestEl.textContent = pad(highScore);
+
+socket.on("connect", () => {
+  myId = socket.id;
+});
+
+socket.on("joined", (data) => {
+  WORLD_W = data.worldW; WORLD_H = data.worldH;
+  awaitingSpawnSnapshot = true; // 等下一包 state 出現我自己的資料，才真正開始跑本地模擬
+  connStatusText.textContent = "連線中…";
+  connStatus.classList.remove("hidden");
+});
+
+socket.on("dead", (data) => {
+  running = false;
+  gameOver = true;
+  score = data.score || score;
+  if (score > highScore) {
+    highScore = score;
+    localStorage.setItem(STORAGE_KEY, String(highScore));
+    bestEl.textContent = pad(highScore);
+    lobbyBestEl.textContent = pad(highScore);
+  }
+  finalScoreEl.textContent = "分數：" + score;
+  gameOverOverlay.classList.remove("hidden");
+  startOverlay.classList.add("hidden");
+});
+
+socket.on("playerLeft", (data) => {
+  remotePlayers.delete(data.id);
+});
+
+socket.on("disconnect", () => {
+  connStatusText.textContent = "連線中斷，正在重新連線…";
+  connStatus.classList.remove("hidden");
+});
+
+socket.on("state", (data) => {
+  lastFoods = data.foods || [];
+  leaderboardData = data.leaderboard || [];
+  renderLeaderboard();
+
+  const seenIds = new Set();
+  const now = performance.now();
+
+  (data.players || []).forEach((p) => {
+    seenIds.add(p.id);
+    if (p.id === myId) {
+      // 自己：伺服器資料只用來「校正」跟同步分數／長度，移動仍由本地預測負責，操作才不會卡
+      if (awaitingSpawnSnapshot) {
+        head = { x: p.x, y: p.y };
+        angle = p.angle;
+        targetAngle = p.angle;
+        path = [{ x: p.x, y: p.y }];
+        bodyLength = p.length;
+        score = p.score;
+        scoreEl.textContent = pad(score);
+        awaitingSpawnSnapshot = false;
+        connStatus.classList.add("hidden");
+        lastFrameAt = performance.now();
+        running = true;
+        gameOver = false;
+      } else {
+        score = p.score;
+        bodyLength = p.length;
+        scoreEl.textContent = pad(score);
+        const drift = dist(head, p);
+        if (drift > RECONCILE_DIST) {
+          // 偏差太大才拉回去，避免正常網路誤差也一直被打斷操作手感
+          head = { x: p.x, y: p.y };
+          path.push({ x: p.x, y: p.y });
+        }
+      }
+      return;
+    }
+
+    let rp = remotePlayers.get(p.id);
+    if (!rp) {
+      rp = {
+        name: p.name, skin: p.skin, alive: p.alive, length: p.length, score: p.score,
+        prev: { x: p.x, y: p.y, angle: p.angle, t: now - 40 },
+        next: { x: p.x, y: p.y, angle: p.angle, t: now },
+        path: [{ x: p.x, y: p.y }],
+      };
+      remotePlayers.set(p.id, rp);
+    } else {
+      rp.prev = rp.next;
+      rp.next = { x: p.x, y: p.y, angle: p.angle, t: now };
+      rp.name = p.name; rp.skin = p.skin; rp.alive = p.alive;
+      rp.length = p.length; rp.score = p.score;
+    }
+  });
+
+  // 清掉這次快照裡沒出現的玩家（理論上會有 playerLeft 事件，這裡是保險）
+  for (const id of [...remotePlayers.keys()]) {
+    if (!seenIds.has(id)) remotePlayers.delete(id);
+  }
+});
+
+function renderLeaderboard() {
+  leaderboardRows.innerHTML = "";
+  const top = leaderboardData.slice(0, 10);
+  top.forEach((row) => {
+    const div = document.createElement("div");
+    div.className = "lbRow" + (row.id === myId ? " me" : "");
+    div.innerHTML = `<span>${row.rank}</span><span class="lbName">${escapeHtml(row.name)}</span><span>${row.score}</span>`;
+    leaderboardRows.appendChild(div);
+  });
+  const mine = leaderboardData.find((r) => r.id === myId);
+  if (mine && mine.rank > 10) {
+    const div = document.createElement("div");
+    div.className = "lbRow me";
+    div.innerHTML = `<span>${mine.rank}</span><span class="lbName">${escapeHtml(mine.name)}</span><span>${mine.score}</span>`;
+    leaderboardRows.appendChild(div);
+  }
+}
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+/* ---------- Play：加入房間 ---------- */
+playBtn.addEventListener("pointerdown", () => playBtn.classList.add("pressed"));
+playBtn.addEventListener("pointerup", () => playBtn.classList.remove("pressed"));
+playBtn.addEventListener("pointerleave", () => playBtn.classList.remove("pressed"));
+playBtn.addEventListener("click", () => {
+  myName = (nameInput.value || "").trim().slice(0, 14) || "Player" + Math.floor(Math.random() * 1000);
+  nameInput.value = myName;
+  localStorage.setItem(NAME_STORAGE_KEY, myName);
+
+  screen = "game";
+  lobbyScreen.classList.add("hidden");
+  boardOuter.style.display = "";
+  gameOverOverlay.classList.add("hidden");
+  startOverlay.classList.add("hidden");
+  connStatusText.textContent = "連線中…";
+  connStatus.classList.remove("hidden");
+
+  if (socket.connected) {
+    socket.emit("join", { name: myName, skin: skinId });
+  } else {
+    socket.once("connect", () => socket.emit("join", { name: myName, skin: skinId }));
+  }
+});
+
+restartBtn.addEventListener("click", () => {
+  gameOverOverlay.classList.add("hidden");
+  connStatusText.textContent = "重新加入中…";
+  connStatus.classList.remove("hidden");
+  awaitingSpawnSnapshot = true;
+  socket.emit("restart");
+});
+
+homeBtn.addEventListener("click", () => {
+  screen = "lobby";
+  running = false;
+  boardOuter.style.display = "none";
+  lobbyScreen.classList.remove("hidden");
+});
+
+/* =========================================================================
+   輸入：搖桿（360° 類比）＋ 鍵盤，只送出角度給伺服器，不送位置
+   ========================================================================= */
+let joyActive = false;
+let joyDx = 0, joyDy = 0;
+
+function updateJoystick(clientX, clientY) {
+  const rect = joyBase.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  let dx = clientX - cx;
+  let dy = clientY - cy;
+  const d = Math.hypot(dx, dy);
+  if (d > JOY_RADIUS) { dx = (dx / d) * JOY_RADIUS; dy = (dy / d) * JOY_RADIUS; }
+  joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+  joyDx = dx; joyDy = dy;
+}
+joyBase.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  joyActive = true;
+  updateJoystick(e.clientX, e.clientY);
+});
+window.addEventListener("pointermove", (e) => {
+  if (!joyActive) return;
+  e.preventDefault();
+  updateJoystick(e.clientX, e.clientY);
+}, { passive: false });
+window.addEventListener("pointerup", () => {
+  joyActive = false; joyDx = 0; joyDy = 0;
+  joyKnob.style.transform = "translate(0px, 0px)";
+});
+window.addEventListener("pointercancel", () => {
+  joyActive = false; joyDx = 0; joyDy = 0;
+  joyKnob.style.transform = "translate(0px, 0px)";
+});
+document.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
+
+const KEY_VECS = {
+  ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 },
+  ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 },
+  w: { x: 0, y: -1 }, s: { x: 0, y: 1 }, a: { x: -1, y: 0 }, d: { x: 1, y: 0 },
+};
+const keysDown = new Set();
+window.addEventListener("keydown", (e) => {
+  if (KEY_VECS[e.key]) { e.preventDefault(); keysDown.add(e.key); }
+});
+window.addEventListener("keyup", (e) => { keysDown.delete(e.key); });
+
+function readInput() {
+  const joyMag = Math.hypot(joyDx, joyDy);
+  if (joyMag > JOY_DEADZONE) return { hasInput: true, angle: Math.atan2(joyDy, joyDx) };
+  let vx = 0, vy = 0;
+  keysDown.forEach((k) => { const v = KEY_VECS[k]; if (v) { vx += v.x; vy += v.y; } });
+  if (vx !== 0 || vy !== 0) return { hasInput: true, angle: Math.atan2(vy, vx) };
+  return { hasInput: false, angle: 0 };
+}
+
+/* 固定頻率把「目前想要的角度」送給伺服器；不是每一影格都傳，減少頻寬也符合 server-authoritative 精神 */
+setInterval(() => {
+  if (screen === "game" && socket.connected && !awaitingSpawnSnapshot) {
+    socket.emit("input", { angle: targetAngle });
+  }
+}, INPUT_SEND_MS);
+
+/* =========================================================================
+   本地預測：跟單機版一樣的物理，讓自己的操作立即響應，不用等伺服器回覆
+   ========================================================================= */
+function updateLocal(dt) {
+  const input = readInput();
+  if (input.hasInput) {
+    targetAngle = input.angle;
+    angle = turnToward(angle, targetAngle, TURN_RATE * dt);
+  }
+  const speed = Math.min(MAX_SPEED, BASE_SPEED + score * SPEED_PER_SCORE);
+  const dirVec = headDirVec();
+  head = { x: head.x + dirVec.x * speed * dt, y: head.y + dirVec.y * speed * dt };
+  head.x = Math.max(0, Math.min(WORLD_W, head.x));
+  head.y = Math.max(0, Math.min(WORLD_H, head.y));
+  pushPath(path, head, bodyLength);
+}
+
+/* =========================================================================
+   攝影機：跟著自己的蛇，世界比畫面大很多
+   ========================================================================= */
+function getCamera() {
+  let cx = head.x - BOARD_W / 2;
+  let cy = head.y - BOARD_H / 2;
+  cx = Math.max(0, Math.min(WORLD_W - BOARD_W, cx));
+  cy = Math.max(0, Math.min(WORLD_H - BOARD_H, cy));
+  return { x: cx, y: cy };
+}
+
+function drawNameTag(text, sx, sy) {
+  ctx.font = "11px 'Courier New', monospace";
+  ctx.textAlign = "center";
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = "rgba(4,12,7,0.8)";
+  ctx.strokeText(text, sx, sy);
+  ctx.fillStyle = "#e6ffe6";
+  ctx.fillText(text, sx, sy);
+}
+
+/* 畫一條蛇（自己或遠端玩家共用），headPos/pathArr/len 都是世界座標 */
+function drawSnake(headPos, angleVal, pathArr, len, skin, camera, opts) {
+  opts = opts || {};
+  const bodyPts = sampleBody(pathArr, len);
+  const points = [{ x: headPos.x, y: headPos.y }, ...bodyPts].map((p) => ({
+    x: p.x - camera.x, y: p.y - camera.y,
+  }));
+  const n = points.length;
+  const headDir = { x: Math.cos(angleVal), y: Math.sin(angleVal) };
+
+  if (n > 1) {
+    const bg = ctx.createLinearGradient(points[n - 1].x, points[n - 1].y, points[0].x, points[0].y);
+    bg.addColorStop(0, skin.bodyFrom); bg.addColorStop(1, skin.bodyTo);
+    ctx.strokeStyle = bg;
+    ctx.lineWidth = CELL * 0.78;
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(points[0].x, points[0].y);
+    for (let i = 1; i < n; i++) ctx.lineTo(points[i].x, points[i].y);
+    ctx.stroke();
+  }
+  ctx.fillStyle = "rgba(47,158,92,0.55)";
+  for (let i = 1; i < n; i += 2) {
+    ctx.beginPath(); ctx.arc(points[i].x, points[i].y, CELL * 0.09, 0, Math.PI * 2); ctx.fill();
+  }
+  if (n > 1) {
+    ctx.fillStyle = skin.bodyTo;
+    ctx.beginPath(); ctx.arc(points[n - 1].x, points[n - 1].y, CELL * 0.22, 0, Math.PI * 2); ctx.fill();
+  }
+  const hx = points[0].x, hy = points[0].y;
+  const hg = ctx.createRadialGradient(hx - CELL * 0.1, hy - CELL * 0.15, 1, hx, hy, CELL * 0.52);
+  hg.addColorStop(0, skin.headFrom); hg.addColorStop(1, skin.headTo);
+  ctx.fillStyle = hg;
+  ctx.beginPath(); ctx.arc(hx, hy, CELL * 0.52, 0, Math.PI * 2); ctx.fill();
+
+  if (opts.tongue) {
+    ctx.strokeStyle = "#ff7a8a"; ctx.lineWidth = CELL * 0.06; ctx.lineCap = "round";
+    const bx = hx + headDir.x * CELL * 0.5, by = hy + headDir.y * CELL * 0.5;
+    const tx = hx + headDir.x * CELL * 0.95, ty = hy + headDir.y * CELL * 0.95;
+    ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(tx, ty); ctx.stroke();
+    const f1x = hx + headDir.x * CELL * 1.12 - headDir.y * CELL * 0.1;
+    const f1y = hy + headDir.y * CELL * 1.12 - headDir.x * CELL * 0.1;
+    const f2x = hx + headDir.x * CELL * 1.12 + headDir.y * CELL * 0.1;
+    const f2y = hy + headDir.y * CELL * 1.12 + headDir.x * CELL * 0.1;
+    ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(f1x, f1y); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(f2x, f2y); ctx.stroke();
+  }
+
+  const perp = { x: -headDir.y, y: headDir.x };
+  const off = CELL * 0.34, back = CELL * 0.02;
+  ctx.fillStyle = "rgba(255,182,200,0.55)";
+  [1, -1].forEach((s) => {
+    ctx.beginPath();
+    ctx.arc(hx - headDir.x * back + perp.x * off * s, hy - headDir.y * back + perp.y * off * s, CELL * 0.11, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  const eOff = CELL * 0.18, eFwd = CELL * 0.2, eyeR = CELL * 0.16;
+  [1, -1].forEach((s) => {
+    const ex = hx + headDir.x * eFwd + perp.x * eOff * s;
+    const ey = hy + headDir.y * eFwd + perp.y * eOff * s;
+    ctx.fillStyle = "#0f380f";
+    ctx.beginPath(); ctx.arc(ex, ey, eyeR, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath(); ctx.arc(ex - eyeR * 0.35, ey - eyeR * 0.35, eyeR * 0.32, 0, Math.PI * 2); ctx.fill();
+  });
+  const mFwd = CELL * 0.42;
+  const mx = hx + headDir.x * mFwd, my = hy + headDir.y * mFwd;
+  const mw = CELL * 0.16;
+  const p1x = mx + perp.x * mw, p1y = my + perp.y * mw;
+  const p2x = mx - perp.x * mw, p2y = my - perp.y * mw;
+  const bx2 = mx + headDir.x * CELL * 0.12, by2 = my + headDir.y * CELL * 0.12;
+  ctx.strokeStyle = "#0f380f"; ctx.lineWidth = CELL * 0.045; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(p1x, p1y); ctx.quadraticCurveTo(bx2, by2, p2x, p2y); ctx.stroke();
+
+  if (opts.name) drawNameTag(opts.name, hx, hy - CELL * 1.35);
+}
+
+/* =========================================================================
+   繪圖
+   ========================================================================= */
+function render(now) {
+  ctx.clearRect(0, 0, BOARD_W, BOARD_H);
+  const camera = getCamera();
+
+  // 背景格線：純視覺，隨攝影機捲動
+  ctx.strokeStyle = "#173324";
+  ctx.lineWidth = 1;
+  const offX = -(camera.x % CELL);
+  const offY = -(camera.y % CELL);
+  for (let x = offX; x <= BOARD_W; x += CELL) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, BOARD_H); ctx.stroke(); }
+  for (let y = offY; y <= BOARD_H; y += CELL) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(BOARD_W, y); ctx.stroke(); }
+
+  const margin = 60;
+
+  // 食物（server 傳來的世界座標），只畫在畫面附近的（viewport culling）
+  if (lastFoods) {
+    lastFoods.forEach((f) => {
+      if (f.x < camera.x - margin || f.x > camera.x + BOARD_W + margin) return;
+      if (f.y < camera.y - margin || f.y > camera.y + BOARD_H + margin) return;
+      const sx = f.x - camera.x, sy = f.y - camera.y;
+      ctx.fillStyle = f.fill;
+      ctx.beginPath(); ctx.arc(sx, sy, CELL * 0.3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = f.hi; ctx.globalAlpha = 0.85;
+      ctx.beginPath(); ctx.arc(sx - CELL * 0.09, sy - CELL * 0.09, CELL * 0.08, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
+    });
+  }
+
+  // 其他玩家：內插平滑移動，viewport 外的不畫（culling）
+  remotePlayers.forEach((rp) => {
+    if (!rp.alive) return;
+    if (rp.next.x < camera.x - margin || rp.next.x > camera.x + BOARD_W + margin) return;
+    if (rp.next.y < camera.y - margin || rp.next.y > camera.y + BOARD_H + margin) return;
+    const span = Math.max(1, rp.next.t - rp.prev.t);
+    const alpha = Math.max(0, Math.min(1, (now - rp.prev.t) / span));
+    const ix = lerp(rp.prev.x, rp.next.x, alpha);
+    const iy = lerp(rp.prev.y, rp.next.y, alpha);
+    const ia = lerpAngle(rp.prev.angle, rp.next.angle, alpha);
+    pushPath(rp.path, { x: ix, y: iy }, rp.length);
+    drawSnake({ x: ix, y: iy }, ia, rp.path, rp.length, skinById(rp.skin), camera, {
+      name: rp.name, tongue: false,
+    });
+  });
+
+  // 自己：本地預測位置，最靈敏
+  if (screen === "game" && !awaitingSpawnSnapshot) {
+    drawSnake(head, angle, path, bodyLength, currentSkin(), camera, {
+      name: myName, tongue: running,
+    });
+  }
+}
+
+/* =========================================================================
+   主迴圈
+   ========================================================================= */
+function animationLoop(now) {
+  now = now || performance.now();
+  if (screen === "game") {
+    if (running && !gameOver && !awaitingSpawnSnapshot) {
+      let dt = (now - lastFrameAt) / 1000;
+      dt = Math.min(dt, 0.05);
+      updateLocal(dt);
+    }
+    lastFrameAt = now;
+    render(now);
+  } else {
+    renderLobby(now);
+  }
+  requestAnimationFrame(animationLoop);
+}
+
+computeBoardSize();
+applyCanvasSize();
+drawScenePreview();
+lastFrameAt = performance.now();
+requestAnimationFrame(animationLoop);
+
+let lastW = window.innerWidth;
+let lastH = window.innerHeight;
+let resizeTimer = null;
+function handleResize() {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    const dw = Math.abs(window.innerWidth - lastW);
+    const dh = Math.abs(window.innerHeight - lastH);
+    if (dw < 60 && dh < 60) return;
+    lastW = window.innerWidth; lastH = window.innerHeight;
+    computeBoardSize();
+    applyCanvasSize();
+    if (screen !== "game") drawScenePreview();
+  }, 150);
+}
+window.addEventListener("resize", handleResize);
+window.addEventListener("orientationchange", handleResize);
+</script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "name": "snake-multiplayer-server",
+  "version": "1.0.0",
+  "description": "貪吃蛇多人連線伺服器（server-authoritative，Express + Socket.IO）",
+  "private": true,
+  "main": "server.js",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "socket.io": "^4.7.5"
+  }
+}
