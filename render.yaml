@@ -3,7 +3,6 @@ services:
     name: snake-multiplayer
     env: node
     plan: free
-    rootDir: multiplayer/server
     buildCommand: npm install
     startCommand: npm start
     envVars:
