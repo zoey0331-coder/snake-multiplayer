@@ -18,7 +18,7 @@ const io = new Server(server, {
   cors: { origin: "*" }, // 本機測試用，正式上線建議改成白名單
 });
 
-app.use(express.static(path.join(__dirname, "../client")));
+app.use(express.static(__dirname));
 
 /* =========================================================================
    遊戲參數（盡量沿用單機版的手感數值，體感才會一致）
